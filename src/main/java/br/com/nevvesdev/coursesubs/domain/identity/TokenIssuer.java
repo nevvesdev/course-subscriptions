@@ -1,4 +1,6 @@
 package br.com.nevvesdev.coursesubs.domain.identity;
 
-public class TokenIssuer {
+public interface TokenIssuer {
+
+    AccessToken emitir(User user);
 }

@@ -1,4 +1,6 @@
 package br.com.nevvesdev.coursesubs.domain.identity;
 
-public class AccessToken {
+import java.time.Instant;
+
+public record AccessToken(String value, Instant expiresAt) {
 }

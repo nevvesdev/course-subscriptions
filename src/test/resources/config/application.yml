@@ -1,0 +1,3 @@
+app:
+  jwt:
+    secret: segredo-exclusivo-dos-testes-com-mais-de-32-caracteres
