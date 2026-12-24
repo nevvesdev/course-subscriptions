@@ -1,4 +1,4 @@
-# course-subscriptions
+# Course Subscriptions
 
 [![CI](https://github.com/nevvesdev/course-subscriptions/actions/workflows/ci.yml/badge.svg)](https://github.com/nevvesdev/course-subscriptions/actions/workflows/ci.yml)
 ![Java](https://img.shields.io/badge/Java-21-orange)
@@ -53,7 +53,8 @@ Pré-requisitos: JDK 21 e Docker com `docker-compose`.
 # 1. sobe o PostgreSQL (valores padrão de desenvolvimento, sem precisar de .env)
 docker-compose up -d
 
-# 2. sobe a aplicação
+# 2. define o segredo do JWT (obrigatório) e sobe a aplicação
+export JWT_SECRET="$(openssl rand -base64 48)"
 ./mvnw spring-boot:run
 ```
 
@@ -77,11 +78,20 @@ Testcontainers e aplicam as migrations reais.
 ./mvnw verify
 ```
 
+## Endpoints
+
+| Método | Rota | Autenticação | Descrição |
+|---|---|---|---|
+| POST | `/api/v1/auth/register` | não | cria a conta |
+| POST | `/api/v1/auth/login` | não | devolve o token |
+| GET | `/api/v1/users/me` | Bearer | dados do usuário logado |
+| GET | `/api/v1/plans` | não | planos disponíveis |
+
 ## Roadmap
 
 - [x] **Fase 0:** scaffold, ADRs iniciais, estrutura em camadas e CI
 - [x] **Fase 1:** Docker Compose, PostgreSQL, Flyway e primeiro teste de integração
-- [ ] **Fase 2:** usuários, autenticação e catálogo de planos
+- [x] **Fase 2:** usuários, autenticação e catálogo de planos
 - [ ] **Fase 3:** Checkout Session e assinatura pendente
 - [ ] **Fase 4:** webhook com verificação de assinatura, idempotência e liberação de acesso
 - [ ] **Fase 5:** falhas (pagamento recusado, cancelamento, eventos fora de ordem, duplicata concorrente)
@@ -96,8 +106,10 @@ Esta seção é mantida desde o início, de propósito.
 - O processamento do webhook será síncrono; processamento assíncrono com fila fica como evolução.
 - Apenas Stripe em modo teste; nenhum dinheiro real é movimentado.
 - Os testes de integração exigem Docker em execução.
-- Ainda não há funcionalidades de negócio, apenas a infraestrutura de persistência.
-
+- Sem logout, revogação de token ou refresh token.
+- Sem limite de tentativas de login (rate limiting).
+- O cadastro informa quando um e-mail já existe.
+- Ainda não há pagamento nem conteúdo protegido por assinatura.
 ## Desenvolvido por
 
 João Victor · [GitHub](https://github.com/nevvesdev) · [LinkedIn](https://www.linkedin.com/in/nevvesdev/)
