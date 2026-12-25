@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import org.springframework.dao.OptimisticLockingFailureException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
@@ -46,5 +47,22 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         problema.setProperty("errors", erros);
 
         return handleExceptionInternal(ex, problema, headers, status, request);
+    }
+
+    @ExceptionHandler(SubscriptionConflictException.class)
+    ProblemDetail handleConflitoDeAssinatura(SubscriptionConflictException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    ProblemDetail handleAtualizacaoConcorrente(OptimisticLockingFailureException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                "A assinatura foi alterada por outra requisição. Tente novamente.");
+    }
+
+    @ExceptionHandler(PaymentGatewayException.class)
+    ProblemDetail handleFalhaNoGateway(PaymentGatewayException ex) {
+        logger.warn("Falha na comunicação com o provedor de pagamentos", ex);
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_GATEWAY, ex.getMessage());
     }
 }
