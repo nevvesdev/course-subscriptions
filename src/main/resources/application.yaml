@@ -37,3 +37,10 @@ app:
     secret: ${JWT_SECRET}
     expiration: 1h
     issuer: course-subscriptions
+  stripe:
+    secret-key: ${STRIPE_SECRET_KEY}
+    prices:
+      MONTHLY: ${STRIPE_PRICE_MONTHLY}
+      ANNUAL: ${STRIPE_PRICE_ANNUAL}
+    success-url: ${APP_SUCCESS_URL:http://localhost:8080/api/v1/checkout/success}
+    cancel-url: ${APP_CANCEL_URL:http://localhost:8080/api/v1/checkout/cancel}

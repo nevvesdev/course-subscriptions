@@ -1,3 +1,8 @@
 app:
   jwt:
     secret: segredo-exclusivo-dos-testes-com-mais-de-32-caracteres
+  stripe:
+    secret-key: sk_test_chave_falsa_dos_testes
+    prices:
+      MONTHLY: price_test_monthly
+      ANNUAL: price_test_annual
