@@ -6,7 +6,7 @@
 
 API REST de uma plataforma de cursos por assinatura, com pagamentos via **Stripe (modo teste)**.
 
-> **Status:** em desenvolvimento (Fase 0 concluída: scaffold, decisões e CI).
+> **Status:** em desenvolvimento (Fase 3 concluída: Checkout Session e assinatura pendente).
 
 ## O problema que este projeto resolve
 
@@ -56,6 +56,9 @@ docker-compose up -d
 # 2. define o segredo do JWT (obrigatório) e sobe a aplicação
 export JWT_SECRET="$(openssl rand -base64 48)"
 ./mvnw spring-boot:run
+
+# 3. Stripe CLI (modo teste) para receber webhooks localmente
+https://stripe.com/docs/stripe-cli#install
 ```
 
 Verificação de saúde:
@@ -86,13 +89,14 @@ Testcontainers e aplicam as migrations reais.
 | POST | `/api/v1/auth/login` | não | devolve o token |
 | GET | `/api/v1/users/me` | Bearer | dados do usuário logado |
 | GET | `/api/v1/plans` | não | planos disponíveis |
-
+| POST | `/api/v1/subscriptions/checkout` | Bearer | cria ou reaproveita checkout session |
+| GET | `/api/v1/subscriptions/me` | Bearer | dados da assinatura do usuário logado |
 ## Roadmap
 
 - [x] **Fase 0:** scaffold, ADRs iniciais, estrutura em camadas e CI
 - [x] **Fase 1:** Docker Compose, PostgreSQL, Flyway e primeiro teste de integração
 - [x] **Fase 2:** usuários, autenticação e catálogo de planos
-- [ ] **Fase 3:** Checkout Session e assinatura pendente
+- [x] **Fase 3:** Checkout Session e assinatura pendente
 - [ ] **Fase 4:** webhook com verificação de assinatura, idempotência e liberação de acesso
 - [ ] **Fase 5:** falhas (pagamento recusado, cancelamento, eventos fora de ordem, duplicata concorrente)
 - [ ] **Fase 6:** acabamento (demo, cobertura e documentação final)
@@ -110,6 +114,8 @@ Esta seção é mantida desde o início, de propósito.
 - Sem limite de tentativas de login (rate limiting).
 - O cadastro informa quando um e-mail já existe.
 - Ainda não há pagamento nem conteúdo protegido por assinatura.
+- O pagamento ainda não ativa a assinatura.
+
 ## Desenvolvido por
 
 João Victor · [GitHub](https://github.com/nevvesdev) · [LinkedIn](https://www.linkedin.com/in/nevvesdev/)
