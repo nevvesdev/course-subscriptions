@@ -7,5 +7,7 @@ public interface PaymentGateway {
 
     CheckoutSession buscarCheckout(String sessionId);
 
+    ProviderSubscription buscarAssinatura(String providerSubscriptionId);
+
     void expirarCheckout(String sessionId);
 }

@@ -1,5 +1,14 @@
 package br.com.nevvesdev.coursesubs.infrastructure.stripe;
 
+import java.time.Instant;
+import java.util.Comparator;
+import java.util.Objects;
+import java.util.UUID;
+
+import br.com.nevvesdev.coursesubs.domain.billing.ProviderSubscription;
+import br.com.nevvesdev.coursesubs.domain.billing.SubscriptionStatus;
+import com.stripe.model.SubscriptionItem;
+
 import br.com.nevvesdev.coursesubs.config.StripeProperties;
 import br.com.nevvesdev.coursesubs.domain.billing.CheckoutRequest;
 import br.com.nevvesdev.coursesubs.domain.billing.CheckoutSession;
@@ -73,6 +82,36 @@ public class StripePaymentGateway implements PaymentGateway {
         } catch (StripeException ex) {
             throw new PaymentGatewayException(ex);
         }
+    }
+
+    @Override
+    public ProviderSubscription buscarAssinatura(String providerSubscriptionId) {
+        try {
+            com.stripe.model.Subscription remota =
+                    stripeClient.v1().subscriptions().retrieve(providerSubscriptionId);
+            Instant fimDoPeriodo = remota.getItems().getData().stream()
+                    .map(SubscriptionItem::getCurrentPeriodEnd)
+                    .filter(Objects::nonNull)
+                    .max(Comparator.naturalOrder())
+                    .map(Instant::ofEpochSecond)
+                    .orElse(null);
+            String idLocal = remota.getMetadata().get("subscription_id");
+            return new ProviderSubscription(remota.getId(), remota.getCustomer(),
+                    converterStatus(remota.getStatus()), fimDoPeriodo,
+                    idLocal == null ? null : UUID.fromString(idLocal));
+        } catch (StripeException ex) {
+            throw new PaymentGatewayException(ex);
+        }
+    }
+
+    private static SubscriptionStatus converterStatus(String status) {
+        return switch (status) {
+            case "active", "trialing" -> SubscriptionStatus.ACTIVE;
+            case "past_due", "unpaid", "paused" -> SubscriptionStatus.PAST_DUE;
+            case "canceled", "incomplete_expired" -> SubscriptionStatus.CANCELED;
+            case "incomplete" -> SubscriptionStatus.INCOMPLETE;
+            default -> throw new IllegalStateException("Status de assinatura desconhecido: " + status);
+        };
     }
 
     private static CheckoutSession converter(Session session) {
