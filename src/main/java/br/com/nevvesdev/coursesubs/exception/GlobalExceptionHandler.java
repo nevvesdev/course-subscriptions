@@ -65,4 +65,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         logger.warn("Falha na comunicação com o provedor de pagamentos", ex);
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_GATEWAY, ex.getMessage());
     }
+
+    @ExceptionHandler(InvalidWebhookSignatureException.class)
+    ProblemDetail handleWebhookInvalido(InvalidWebhookSignatureException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
 }
