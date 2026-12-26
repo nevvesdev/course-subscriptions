@@ -70,4 +70,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     ProblemDetail handleWebhookInvalido(InvalidWebhookSignatureException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
     }
+
+    @ExceptionHandler(SubscriptionRequiredException.class)
+    ProblemDetail handleSemAssinatura(SubscriptionRequiredException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, ex.getMessage());
+    }
 }

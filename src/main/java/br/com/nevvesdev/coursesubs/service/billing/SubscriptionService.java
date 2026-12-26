@@ -81,7 +81,8 @@ public class SubscriptionService {
                 .orElseThrow(() -> new ResourceNotFoundException("Você não possui assinatura."));
         Plan plan = planRepository.findById(subscription.getPlanId())
                 .orElseThrow(() -> new ResourceNotFoundException("Plano não encontrado."));
-        return new SubscriptionDetails(plan.getCode(), subscription.getStatus());
+        return new SubscriptionDetails(plan.getCode(), subscription.getStatus(),
+                subscription.getCurrentPeriodEnd());
     }
 
     private Optional<Subscription> buscarAberta(UUID userId) {
