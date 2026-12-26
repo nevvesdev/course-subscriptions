@@ -6,7 +6,7 @@
 
 API REST de uma plataforma de cursos por assinatura, com pagamentos via **Stripe (modo teste)**.
 
-> **Status:** em desenvolvimento (Fase 3 concluída: Checkout Session e assinatura pendente).
+> **Status:** em desenvolvimento (Fase 4 concluída: webhooks idempotentes e liberação de acesso).
 
 ## O problema que este projeto resolve
 
@@ -24,7 +24,7 @@ de cobrança: **webhooks verificados, idempotência, tratamento de falhas e test
 1. O usuário se registra e escolhe um plano (mensal ou anual).
 2. É redirecionado ao Stripe Checkout (modo teste) e paga.
 3. O Stripe notifica o backend via **webhook**.
-4. O backend verifica a assinatura, processa o evento **uma única vez** e libera o acesso.
+4. O backend verifica a assinatura, processa o evento **uma única vez** e libera o acesso ao conteúdo.
 
 O redirecionamento do navegador **nunca** libera acesso. Veja o
 [ADR 0002](docs/adr/0002-liberacao-de-acesso-somente-via-webhook.md).
@@ -53,12 +53,18 @@ Pré-requisitos: JDK 21 e Docker com `docker-compose`.
 # 1. sobe o PostgreSQL (valores padrão de desenvolvimento, sem precisar de .env)
 docker-compose up -d
 
-# 2. define o segredo do JWT (obrigatório) e sobe a aplicação
-export JWT_SECRET="$(openssl rand -base64 48)"
-./mvnw spring-boot:run
+# 2. instala e autentica a Stripe CLI; execute uma vez
+# https://stripe.com/docs/stripe-cli#install
+stripe login
 
-# 3. Stripe CLI (modo teste) para receber webhooks localmente
-https://stripe.com/docs/stripe-cli#install
+# 3. encaminha os webhooks locais ao backend
+stripe listen --forward-to localhost:8080/api/v1/webhooks/stripe
+# Copie o segredo whsec_... exibido pela CLI e mantenha este comando ativo.
+
+# 4. em outro terminal, configure os segredos e suba a aplicação
+export JWT_SECRET="$(openssl rand -base64 48)"
+export STRIPE_WEBHOOK_SECRET="whsec_segredo_exibido_pelo_stripe_listen"
+./mvnw spring-boot:run
 ```
 
 Verificação de saúde:
@@ -87,17 +93,20 @@ Testcontainers e aplicam as migrations reais.
 |---|---|---|---|
 | POST | `/api/v1/auth/register` | não | cria a conta |
 | POST | `/api/v1/auth/login` | não | devolve o token |
-| GET | `/api/v1/users/me` | Bearer | dados do usuário logado |
+| GET | `/api/v1/users/me` | JWT | dados do usuário logado |
 | GET | `/api/v1/plans` | não | planos disponíveis |
-| POST | `/api/v1/subscriptions/checkout` | Bearer | cria ou reaproveita checkout session |
-| GET | `/api/v1/subscriptions/me` | Bearer | dados da assinatura do usuário logado |
+| POST | `/api/v1/subscriptions/checkout` | JWT | cria ou reaproveita checkout session |
+| GET | `/api/v1/subscriptions/me` | JWT | dados da assinatura do usuário logado |
+| POST | `/api/v1/webhooks/stripe` | assinatura Stripe | recebe e processa eventos do Stripe |
+| GET | `/api/v1/content/lessons` | JWT | lista aulas para assinantes ativos |
+
 ## Roadmap
 
 - [x] **Fase 0:** scaffold, ADRs iniciais, estrutura em camadas e CI
 - [x] **Fase 1:** Docker Compose, PostgreSQL, Flyway e primeiro teste de integração
 - [x] **Fase 2:** usuários, autenticação e catálogo de planos
 - [x] **Fase 3:** Checkout Session e assinatura pendente
-- [ ] **Fase 4:** webhook com verificação de assinatura, idempotência e liberação de acesso
+- [x] **Fase 4:** webhook com verificação de assinatura, idempotência e liberação de acesso
 - [ ] **Fase 5:** falhas (pagamento recusado, cancelamento, eventos fora de ordem, duplicata concorrente)
 - [ ] **Fase 6:** acabamento (demo, cobertura e documentação final)
 
@@ -107,14 +116,13 @@ Esta seção é mantida desde o início, de propósito.
 
 - Não haverá frontend; a demonstração será via Swagger UI e Stripe CLI.
 - Autenticação será JWT simples, sem OAuth e sem refresh token.
-- O processamento do webhook será síncrono; processamento assíncrono com fila fica como evolução.
+- O webhook é processado de forma síncrona, sem fila.
 - Apenas Stripe em modo teste; nenhum dinheiro real é movimentado.
 - Os testes de integração exigem Docker em execução.
 - Sem logout, revogação de token ou refresh token.
 - Sem limite de tentativas de login (rate limiting).
 - O cadastro informa quando um e-mail já existe.
-- Ainda não há pagamento nem conteúdo protegido por assinatura.
-- O pagamento ainda não ativa a assinatura.
+- O conteúdo protegido é demonstrativo e contém apenas aulas de exemplo.
 
 ## Desenvolvido por
 
