@@ -25,6 +25,8 @@ class PlanIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[0].code").value("MONTHLY"))
-                .andExpect(jsonPath("$[1].code").value("ANNUAL"));
+                .andExpect(jsonPath("$[0].priceCents").value(2990))
+                .andExpect(jsonPath("$[1].code").value("ANNUAL"))
+                .andExpect(jsonPath("$[1].priceCents").value(29990));
     }
 }
