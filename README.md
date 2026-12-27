@@ -4,125 +4,209 @@
 ![Java](https://img.shields.io/badge/Java-21-orange)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2.0-6db33f)
 
-API REST de uma plataforma de cursos por assinatura, com pagamentos via **Stripe (modo teste)**.
-
-> **Status:** em desenvolvimento (Fase 4 concluída: webhooks idempotentes e liberação de acesso).
+API REST de uma plataforma de cursos por assinatura, com pagamentos via **Stripe (modo teste)**, webhooks verificados e idempotentes e testes automatizados.
 
 ## O problema que este projeto resolve
 
 Integrar um sistema de pagamento é fácil quando tudo funciona. O difícil é quando algo falha:
 
-- O usuário paga e **fecha o navegador** antes de voltar ao site. Como o sistema descobre o pagamento?
-- O Stripe reenvia a mesma notificação. Como **não estender a assinatura duas vezes**?
-- Os eventos chegam **fora de ordem**. Como não aplicar um estado antigo por cima de um novo?
+| Cenário | Como o projeto trata |
+|---|---|
+| O usuário paga e fecha o navegador | O acesso é liberado somente pelo webhook, nunca pelo redirecionamento |
+| Alguém forja uma notificação de pagamento | A assinatura `Stripe-Signature` é verificada sobre o corpo bruto |
+| O Stripe reenvia o mesmo evento | O ID do evento é gravado na mesma transação da alteração |
+| Duas cópias do evento chegam ao mesmo tempo | A chave primária garante um único processamento |
+| Os eventos chegam fora de ordem | O estado atual é consultado no Stripe; o evento é só um aviso |
+| Clique duplo no checkout | O checkout aberto é reaproveitado e há `Idempotency-Key` |
+| O Stripe está fora do ar | A API responde erro e o evento não é marcado como processado |
 
-O domínio (cursos, planos, conteúdo protegido) é propositalmente simples. O foco é a camada
-de cobrança: **webhooks verificados, idempotência, tratamento de falhas e testes automatizados**.
+O domínio (planos e aulas) é propositalmente simples. O foco é a camada de cobrança.
 
-## Fluxo central
+## Como funciona
 
-1. O usuário se registra e escolhe um plano (mensal ou anual).
-2. É redirecionado ao Stripe Checkout (modo teste) e paga.
-3. O Stripe notifica o backend via **webhook**.
-4. O backend verifica a assinatura, processa o evento **uma única vez** e libera o acesso ao conteúdo.
+```mermaid
+sequenceDiagram
+    participant U as Usuário
+    participant A as API
+    participant S as Stripe
+    U->>A: POST /subscriptions/checkout
+    A->>S: cria Checkout Session
+    A-->>U: checkoutUrl (assinatura INCOMPLETE)
+    U->>S: paga
+    S->>A: webhook assinado
+    A->>A: verifica a assinatura
+    A->>S: consulta o estado atual
+    A->>A: registra o evento e atualiza (mesma transação)
+    U->>A: GET /content/lessons
+    A-->>U: 200 se a assinatura estiver ACTIVE
+```
 
-O redirecionamento do navegador **nunca** libera acesso. Veja o
-[ADR 0002](docs/adr/0002-liberacao-de-acesso-somente-via-webhook.md).
+Eventos tratados: `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid` e `invoice.payment_failed`.
+
+Estados da assinatura: `INCOMPLETE`, `ACTIVE`, `PAST_DUE` e `CANCELED`. Só `ACTIVE` libera o conteúdo, e `CANCELED` é um estado final.
 
 ## Stack
 
 - Java 21 e Spring Boot 4.2.0 (Maven)
-- PostgreSQL e Flyway (Fase 1)
-- Spring Security com JWT (Fase 2)
-- Stripe Java SDK e Stripe CLI (Fases 3 e 4)
-- JUnit 5, Testcontainers, WireMock e MockMvc
+- PostgreSQL 17 e Flyway
+- Spring Security com JWT (Resource Server) e BCrypt
+- Stripe Java SDK e Stripe CLI
+- JUnit, Mockito, MockMvc e Testcontainers
 - Docker Compose e GitHub Actions
-- springdoc-openapi (Swagger UI)
 
 ## Arquitetura
 
-Monólito em **camadas simples**: `config`, `controller`, `service`, `domain`, `infrastructure`
-e `exception`, com módulos `identity`, `catalog`, `billing` e `content`.
-Detalhes e justificativas em [`docs/adr`](docs/adr).
+Monólito em camadas, com os módulos `identity`, `catalog`, `billing` e `content`:
+
+```
+br.com.nevvesdev.coursesubs
+├── config            # beans, propriedades e segurança
+├── controller        # camada HTTP
+├── service           # casos de uso
+├── domain            # entidades, regras, repositórios e portas
+├── infrastructure    # Stripe e emissão de JWT
+└── exception         # erros de negócio e ProblemDetail
+```
+
+O Stripe fica atrás de interfaces definidas no domínio (`PaymentGateway` e `WebhookVerifier`), o que permite testar sem acessar a internet.
+
+### Decisões registradas
+
+- [ADR 0001: arquitetura em camadas](docs/adr/0001-arquitetura-em-camadas.md)
+- [ADR 0002: liberação de acesso somente via webhook](docs/adr/0002-liberacao-de-acesso-somente-via-webhook.md)
+- [ADR 0003: Testcontainers em vez de H2](docs/adr/0003-testcontainers-em-vez-de-h2.md)
+- [ADR 0004: autenticação JWT stateless](docs/adr/0004-autenticacao-jwt-stateless.md)
+- [ADR 0005: checkout sem duplicidade](docs/adr/0005-checkout-sem-duplicidade.md)
+- [ADR 0006: webhooks idempotentes](docs/adr/0006-webhooks-idempotentes.md)
 
 ## Como executar
 
-Pré-requisitos: JDK 21 e Docker com `docker-compose`.
+### Pré-requisitos
+
+- JDK 21
+- Docker e `docker-compose`
+- Conta no Stripe (sandbox) e [Stripe CLI](https://docs.stripe.com/stripe-cli/install)
+
+### 1. Preparar o Stripe
+
+Na sandbox, crie um produto com dois preços recorrentes em BRL (mensal e anual), com os mesmos valores retornados por `GET /api/v1/plans`. Copie os IDs que começam com `price_` e a chave secreta `sk_test_`.
+
+### 2. Configurar as variáveis
 
 ```bash
-# 1. sobe o PostgreSQL (valores padrão de desenvolvimento, sem precisar de .env)
+cp .env.example .env
+```
+
+| Variável | Descrição |
+|---|---|
+| `JWT_SECRET` | segredo próprio com pelo menos 32 caracteres (`openssl rand -base64 48`) |
+| `STRIPE_SECRET_KEY` | chave de teste (`sk_test_...`); chaves de produção são recusadas |
+| `STRIPE_WEBHOOK_SECRET` | exibido pelo `stripe listen` (`whsec_...`) |
+| `STRIPE_PRICE_MONTHLY` | ID do preço mensal |
+| `STRIPE_PRICE_ANNUAL` | ID do preço anual |
+| `DB_HOST`, `DB_PORT` | opcionais; padrão `localhost:5432` |
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | opcionais; padrões de desenvolvimento |
+
+Nunca versione o `.env`.
+
+### 3. Encaminhar os webhooks
+
+Em um terminal separado, na raiz do projeto:
+
+```bash
+stripe listen --api-key "$(grep '^STRIPE_SECRET_KEY=' .env | cut -d= -f2)" \
+  --events checkout.session.completed,customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,invoice.paid,invoice.payment_failed \
+  --forward-to localhost:8080/api/v1/webhooks/stripe
+```
+
+Copie o `whsec_` exibido para o `.env`.
+
+### 4. Subir o banco e a aplicação
+
+```bash
 docker-compose up -d
-
-# 2. instala e autentica a Stripe CLI; execute uma vez
-# https://stripe.com/docs/stripe-cli#install
-stripe login
-
-# 3. encaminha os webhooks locais ao backend
-stripe listen --forward-to localhost:8080/api/v1/webhooks/stripe
-# Copie o segredo whsec_... exibido pela CLI e mantenha este comando ativo.
-
-# 4. em outro terminal, configure os segredos e suba a aplicação
-export JWT_SECRET="$(openssl rand -base64 48)"
-export STRIPE_WEBHOOK_SECRET="whsec_segredo_exibido_pelo_stripe_listen"
 ./mvnw spring-boot:run
 ```
 
-Verificação de saúde:
-
-```bash
-curl http://localhost:8080/actuator/health
-```
-
-Variáveis de ambiente: veja `.env.example`. Copie para `.env` apenas se quiser sobrescrever
-os padrões (nunca versione o `.env`).
-
-Para derrubar o banco: `docker-compose down` (acrescente `-v` para apagar os dados).
-
-## Como executar os testes
-
-Requer Docker em execução: os testes de integração sobem um PostgreSQL descartável via
-Testcontainers e aplicam as migrations reais.
-
-```bash
-./mvnw verify
-```
+Verificação de saúde: `GET http://localhost:8080/actuator/health`
 
 ## Endpoints
 
 | Método | Rota | Autenticação | Descrição |
 |---|---|---|---|
 | POST | `/api/v1/auth/register` | não | cria a conta |
-| POST | `/api/v1/auth/login` | não | devolve o token |
-| GET | `/api/v1/users/me` | JWT | dados do usuário logado |
+| POST | `/api/v1/auth/login` | não | devolve o token (1 hora) |
+| GET | `/api/v1/users/me` | Bearer | dados do usuário logado |
 | GET | `/api/v1/plans` | não | planos disponíveis |
-| POST | `/api/v1/subscriptions/checkout` | JWT | cria ou reaproveita checkout session |
-| GET | `/api/v1/subscriptions/me` | JWT | dados da assinatura do usuário logado |
-| POST | `/api/v1/webhooks/stripe` | assinatura Stripe | recebe e processa eventos do Stripe |
-| GET | `/api/v1/content/lessons` | JWT | lista aulas para assinantes ativos |
+| POST | `/api/v1/subscriptions/checkout` | Bearer | inicia o pagamento |
+| GET | `/api/v1/subscriptions/me` | Bearer | situação da assinatura |
+| GET | `/api/v1/content/lessons` | Bearer | aulas, só para assinantes ativos |
+| POST | `/api/v1/webhooks/stripe` | assinatura do Stripe | recebe os eventos |
+| GET | `/api/v1/checkout/success` e `/cancel` | não | retorno informativo, não altera nada |
+
+## Demonstração do fluxo
+
+1. Cadastre-se:
+
+```json
+POST /api/v1/auth/register
+{ "name": "Maria", "email": "maria@exemplo.com", "password": "senha-segura-123" }
+```
+
+2. Faça login em `POST /api/v1/auth/login` com o mesmo e-mail e senha e use o `accessToken` como Bearer Token.
+3. `GET /api/v1/content/lessons` responde **403**.
+4. Inicie o checkout:
+
+```json
+POST /api/v1/subscriptions/checkout
+{ "planCode": "MONTHLY" }
+```
+
+5. Abra a `checkoutUrl` e pague com o cartão de teste `4242 4242 4242 4242`, validade futura e qualquer CVC.
+6. `GET /api/v1/subscriptions/me` mostra **ACTIVE** e `GET /api/v1/content/lessons` responde **200**.
+7. Cancele a assinatura no painel do Stripe: o acesso volta a responder **403**.
+
+## Como executar os testes
+
+Requer Docker em execução. Não precisa de conta no Stripe nem de `.env`.
+
+```bash
+./mvnw verify
+```
+
+São **28 testes**. Os de integração rodam contra um PostgreSQL real (Testcontainers), com as migrations do Flyway.
+
+| Classe | O que verifica |
+|---|---|
+| `WebhookIntegrationTest` | pagamento aprovado e recusado, cancelamento, duplicatas (inclusive simultâneas), eventos fora de ordem, assinatura inválida e falha do Stripe |
+| `SubscriptionIntegrationTest` | checkout, clique duplo, troca de plano e página de sucesso sem efeito |
+| `StripePaymentGatewayTest` | criação do checkout contra um servidor HTTP local |
+| `AuthIntegrationTest` | cadastro, login e rotas protegidas |
+| `PlanIntegrationTest` | listagem de planos |
+| `PersistenciaIntegrationTest` e `CourseSubscriptionsApplicationTests` | banco, migrations e subida da aplicação |
 
 ## Roadmap
 
-- [x] **Fase 0:** scaffold, ADRs iniciais, estrutura em camadas e CI
-- [x] **Fase 1:** Docker Compose, PostgreSQL, Flyway e primeiro teste de integração
-- [x] **Fase 2:** usuários, autenticação e catálogo de planos
+- [x] **Fase 0:** scaffold, ADRs iniciais, camadas e CI
+- [x] **Fase 1:** Docker Compose, PostgreSQL, Flyway e Testcontainers
+- [x] **Fase 2:** cadastro, login com JWT e catálogo de planos
 - [x] **Fase 3:** Checkout Session e assinatura pendente
-- [x] **Fase 4:** webhook com verificação de assinatura, idempotência e liberação de acesso
-- [ ] **Fase 5:** falhas (pagamento recusado, cancelamento, eventos fora de ordem, duplicata concorrente)
-- [ ] **Fase 6:** acabamento (demo, cobertura e documentação final)
+- [x] **Fase 4:** webhooks verificados e idempotentes e conteúdo protegido
+- [ ] **Fase 5:** cenários de falha cobertos por testes (entregues junto com a Fase 4)
+- [ ] **Fase 6:** acabamento (Swagger UI, aplicação no Docker Compose e demo gravada)
 
 ## Limitações conhecidas
 
-Esta seção é mantida desde o início, de propósito.
-
-- Não haverá frontend; a demonstração será via Swagger UI e Stripe CLI.
-- Autenticação será JWT simples, sem OAuth e sem refresh token.
-- O webhook é processado de forma síncrona, sem fila.
-- Apenas Stripe em modo teste; nenhum dinheiro real é movimentado.
-- Os testes de integração exigem Docker em execução.
-- Sem logout, revogação de token ou refresh token.
-- Sem limite de tentativas de login (rate limiting).
+- O webhook é processado de forma síncrona, sem fila. Em caso de falha, a recuperação depende do reenvio pelo Stripe.
+- Não há rotina de reconciliação: um evento que nunca chegar deixa o estado local desatualizado.
+- Um pagamento atrasado (`PAST_DUE`) bloqueia o acesso imediatamente, sem período de tolerância.
+- Cancelamento e troca de plano de uma assinatura ativa não são feitos pela API.
+- As aulas são uma lista fixa no código.
+- Sem logout, revogação de token, refresh token ou limite de tentativas de login.
 - O cadastro informa quando um e-mail já existe.
-- O conteúdo protegido é demonstrativo e contém apenas aulas de exemplo.
+- O teste do adaptador do Stripe cobre apenas a criação do checkout.
+- Sem frontend; a aplicação ainda não faz parte do Docker Compose.
+- Apenas Stripe em modo teste: nenhum dinheiro real é movimentado.
 
 ## Desenvolvido por
 
