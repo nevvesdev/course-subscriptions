@@ -17,6 +17,11 @@ public class StripeConfig {
         if (!chave.startsWith("sk_test_") && !chave.startsWith("rk_test_")) {
             throw new IllegalStateException("STRIPE_SECRET_KEY deve ser uma chave de teste (sk_test_...)");
         }
-        return new StripeClient(chave);
+        return StripeClient.builder()
+                .setApiKey(chave)
+                .setConnectTimeout(5_000)
+                .setReadTimeout(15_000)
+                .setMaxNetworkRetries(2)
+                .build();
     }
 }
