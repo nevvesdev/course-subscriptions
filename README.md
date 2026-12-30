@@ -57,7 +57,8 @@ Estados da assinatura: `INCOMPLETE`, `ACTIVE`, `PAST_DUE` e `CANCELED`. Só `ACT
 - Spring Security com JWT (Resource Server) e BCrypt
 - Stripe Java SDK e Stripe CLI
 - JUnit, Mockito, MockMvc e Testcontainers
-- Docker Compose e GitHub Actions
+- springdoc-openapi (Swagger UI)
+- Docker, Docker Compose e GitHub Actions
 
 ## Arquitetura
 
@@ -89,8 +90,8 @@ O Stripe fica atrás de interfaces definidas no domínio (`PaymentGateway` e `We
 
 ### Pré-requisitos
 
-- JDK 21
 - Docker e `docker-compose`
+- JDK 21 (apenas para rodar fora do Docker ou executar os testes)
 - Conta no Stripe (sandbox) e [Stripe CLI](https://docs.stripe.com/stripe-cli/install)
 
 ### 1. Preparar o Stripe
@@ -130,12 +131,22 @@ Copie o `whsec_` exibido para o `.env`.
 
 ### 4. Subir o banco e a aplicação
 
+**Opção A: tudo no Docker** (não precisa de JDK)
+
 ```bash
-docker-compose up -d
+docker-compose down
+docker-compose up -d --build
+```
+
+**Opção B: desenvolvimento** (banco no Docker, aplicação local com JDK 21)
+
+```bash
+docker-compose up -d postgres
 ./mvnw spring-boot:run
 ```
 
-Verificação de saúde: `GET http://localhost:8080/actuator/health`
+- Swagger UI: http://localhost:8080/swagger-ui.html (use **Authorize** com o `accessToken`)
+- Saúde: http://localhost:8080/actuator/health
 
 ## Endpoints
 
@@ -187,7 +198,7 @@ Requer Docker em execução. Não precisa de conta no Stripe nem de `.env`.
 ./mvnw verify
 ```
 
-São **33 testes**. Os de integração rodam contra um PostgreSQL real (Testcontainers), com as migrations do Flyway.
+São **35 testes**. Os de integração rodam contra um PostgreSQL real (Testcontainers), com as migrations do Flyway.
 
 | Classe | O que verifica |
 |---|---|
@@ -195,6 +206,7 @@ São **33 testes**. Os de integração rodam contra um PostgreSQL real (Testcont
 | `ReconciliationIntegrationTest` | webhook de pagamento ou cancelamento perdido, checkout não pago e falha isolada |
 | `SubscriptionIntegrationTest` | checkout, clique duplo, troca de plano e página de sucesso sem efeito |
 | `StripePaymentGatewayTest` | criação do checkout contra um servidor HTTP local |
+| `OpenApiIntegrationTest` | documentação da API publicada |
 | `AuthIntegrationTest` | cadastro, login e rotas protegidas |
 | `PlanIntegrationTest` | listagem de planos |
 | `PersistenciaIntegrationTest` e `CourseSubscriptionsApplicationTests` | banco, migrations e subida da aplicação |
@@ -207,7 +219,7 @@ São **33 testes**. Os de integração rodam contra um PostgreSQL real (Testcont
 - [x] **Fase 3:** Checkout Session e assinatura pendente
 - [x] **Fase 4:** webhooks verificados e idempotentes e conteúdo protegido
 - [x] **Fase 5:** resiliência (timeouts, reconciliação e disputas)
-- [ ] **Fase 6:** acabamento (Swagger UI, aplicação no Docker Compose e demo gravada)
+- [x] **Fase 6:** Swagger UI, aplicação no Docker Compose e demonstração
 
 ## Limitações conhecidas
 
@@ -220,7 +232,9 @@ São **33 testes**. Os de integração rodam contra um PostgreSQL real (Testcont
 - Sem logout, revogação de token, refresh token ou limite de tentativas de login.
 - O cadastro informa quando um e-mail já existe.
 - O teste do adaptador do Stripe cobre apenas a criação do checkout.
-- Sem frontend; a aplicação ainda não faz parte do Docker Compose.
+- Sem frontend; a interação é pelo Swagger UI ou por um cliente HTTP.
+- O Swagger UI é público; em produção deveria ser restrito ou desativado.
+- Sem implantação em ambiente de nuvem.
 - Apenas Stripe em modo teste: nenhum dinheiro real é movimentado.
 
 ## Desenvolvido por
