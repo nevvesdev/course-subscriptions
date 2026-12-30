@@ -19,6 +19,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -209,6 +210,37 @@ class WebhookIntegrationTest {
                 .andExpect(status().isOk());
 
         assertThat(statusLocal()).isEqualTo("INCOMPLETE");
+    }
+
+    @Test
+    void eventosDiferentesSimultaneosDevemSerAmbosRegistrados() throws Exception {
+        var barreira = new CyclicBarrier(2);
+        var consultas = new AtomicInteger();
+        ProviderSubscription ativa = estado(SubscriptionStatus.ACTIVE);
+        when(paymentGateway.buscarAssinatura(idRemoto)).thenAnswer(chamada -> {
+            if (consultas.incrementAndGet() <= 2) {
+                barreira.await(10, TimeUnit.SECONDS); // os dois leem a mesma versão
+            }
+            return ativa;
+        });
+        String primeiro = novoEvento();
+        String segundo = novoEvento();
+        long versaoAntes = versao();
+        Callable<Integer> pago = () -> enviar(fatura(primeiro, "invoice.paid"))
+                .andReturn().getResponse().getStatus();
+        Callable<Integer> concluido = () -> enviar(checkoutConcluido(segundo))
+                .andReturn().getResponse().getStatus();
+
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            for (var resultado : executor.invokeAll(List.of(pago, concluido), 30, TimeUnit.SECONDS)) {
+                assertThat(resultado.get()).isEqualTo(200);
+            }
+        }
+
+        assertThat(registros(primeiro)).isEqualTo(1);
+        assertThat(registros(segundo)).isEqualTo(1);
+        assertThat(versao()).isEqualTo(versaoAntes + 1);
+        assertThat(consultas.get()).isEqualTo(3); // a perdedora releu e consultou de novo
     }
 
     private PaymentGateway paymentGatewaySemCheckout() {
