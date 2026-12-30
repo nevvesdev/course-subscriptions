@@ -19,6 +19,9 @@ Integrar um sistema de pagamento é fácil quando tudo funciona. O difícil é q
 | Os eventos chegam fora de ordem | O estado atual é consultado no Stripe; o evento é só um aviso |
 | Clique duplo no checkout | O checkout aberto é reaproveitado e há `Idempotency-Key` |
 | O Stripe está fora do ar | A API responde erro e o evento não é marcado como processado |
+| O Stripe demora a responder | Timeouts e até 2 novas tentativas de rede |
+| O webhook nunca chega | Reconciliação periódica compara o estado local com o do Stripe |
+| Eventos diferentes disputam a mesma assinatura | Bloqueio otimista, com releitura e nova consulta |
 
 O domínio (planos e aulas) é propositalmente simples. O foco é a camada de cobrança.
 
@@ -42,6 +45,8 @@ sequenceDiagram
 ```
 
 Eventos tratados: `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid` e `invoice.payment_failed`.
+
+Além do webhook, um job consulta o Stripe a cada 15 minutos (configurável) para corrigir assinaturas cujo evento se perdeu.
 
 Estados da assinatura: `INCOMPLETE`, `ACTIVE`, `PAST_DUE` e `CANCELED`. Só `ACTIVE` libera o conteúdo, e `CANCELED` é um estado final.
 
@@ -78,6 +83,7 @@ O Stripe fica atrás de interfaces definidas no domínio (`PaymentGateway` e `We
 - [ADR 0004: autenticação JWT stateless](docs/adr/0004-autenticacao-jwt-stateless.md)
 - [ADR 0005: checkout sem duplicidade](docs/adr/0005-checkout-sem-duplicidade.md)
 - [ADR 0006: webhooks idempotentes](docs/adr/0006-webhooks-idempotentes.md)
+- [ADR 0007: reconciliação periódica](docs/adr/0007-reconciliacao-periodica.md)
 
 ## Como executar
 
@@ -104,6 +110,7 @@ cp .env.example .env
 | `STRIPE_WEBHOOK_SECRET` | exibido pelo `stripe listen` (`whsec_...`) |
 | `STRIPE_PRICE_MONTHLY` | ID do preço mensal |
 | `STRIPE_PRICE_ANNUAL` | ID do preço anual |
+| `APP_RECONCILIATION_INTERVAL` | opcional; intervalo da reconciliação (padrão `PT15M`) |
 | `DB_HOST`, `DB_PORT` | opcionais; padrão `localhost:5432` |
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | opcionais; padrões de desenvolvimento |
 
@@ -166,6 +173,12 @@ POST /api/v1/subscriptions/checkout
 6. `GET /api/v1/subscriptions/me` mostra **ACTIVE** e `GET /api/v1/content/lessons` responde **200**.
 7. Cancele a assinatura no painel do Stripe: o acesso volta a responder **403**.
 
+### Simulando um webhook perdido
+
+1. Defina `APP_RECONCILIATION_INTERVAL=PT1M` no `.env` e reinicie a aplicação.
+2. Pare o `stripe listen`, faça um checkout com um usuário novo e pague.
+3. A assinatura fica `INCOMPLETE` e, em cerca de 1 minuto, passa a `ACTIVE`.
+
 ## Como executar os testes
 
 Requer Docker em execução. Não precisa de conta no Stripe nem de `.env`.
@@ -174,11 +187,12 @@ Requer Docker em execução. Não precisa de conta no Stripe nem de `.env`.
 ./mvnw verify
 ```
 
-São **28 testes**. Os de integração rodam contra um PostgreSQL real (Testcontainers), com as migrations do Flyway.
+São **33 testes**. Os de integração rodam contra um PostgreSQL real (Testcontainers), com as migrations do Flyway.
 
 | Classe | O que verifica |
 |---|---|
-| `WebhookIntegrationTest` | pagamento aprovado e recusado, cancelamento, duplicatas (inclusive simultâneas), eventos fora de ordem, assinatura inválida e falha do Stripe |
+| `WebhookIntegrationTest` | pagamento aprovado e recusado, cancelamento, duplicatas (inclusive simultâneas), eventos fora de ordem, disputa entre eventos diferentes, assinatura inválida e falha do Stripe |
+| `ReconciliationIntegrationTest` | webhook de pagamento ou cancelamento perdido, checkout não pago e falha isolada |
 | `SubscriptionIntegrationTest` | checkout, clique duplo, troca de plano e página de sucesso sem efeito |
 | `StripePaymentGatewayTest` | criação do checkout contra um servidor HTTP local |
 | `AuthIntegrationTest` | cadastro, login e rotas protegidas |
@@ -192,13 +206,14 @@ São **28 testes**. Os de integração rodam contra um PostgreSQL real (Testcont
 - [x] **Fase 2:** cadastro, login com JWT e catálogo de planos
 - [x] **Fase 3:** Checkout Session e assinatura pendente
 - [x] **Fase 4:** webhooks verificados e idempotentes e conteúdo protegido
-- [ ] **Fase 5:** cenários de falha cobertos por testes (entregues junto com a Fase 4)
+- [x] **Fase 5:** resiliência (timeouts, reconciliação e disputas)
 - [ ] **Fase 6:** acabamento (Swagger UI, aplicação no Docker Compose e demo gravada)
 
 ## Limitações conhecidas
 
 - O webhook é processado de forma síncrona, sem fila. Em caso de falha, a recuperação depende do reenvio pelo Stripe.
-- Não há rotina de reconciliação: um evento que nunca chegar deixa o estado local desatualizado.
+- A reconciliação consulta as assinaturas uma a uma, sem paginação, e pode atrasar até um intervalo.
+- Com várias instâncias, todas executariam a reconciliação (não há lock distribuído).
 - Um pagamento atrasado (`PAST_DUE`) bloqueia o acesso imediatamente, sem período de tolerância.
 - Cancelamento e troca de plano de uma assinatura ativa não são feitos pela API.
 - As aulas são uma lista fixa no código.
