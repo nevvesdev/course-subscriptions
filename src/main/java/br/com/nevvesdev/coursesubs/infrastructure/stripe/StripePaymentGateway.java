@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.Optional;
 
 import br.com.nevvesdev.coursesubs.domain.billing.ProviderSubscription;
 import br.com.nevvesdev.coursesubs.domain.billing.SubscriptionStatus;
@@ -99,6 +100,16 @@ public class StripePaymentGateway implements PaymentGateway {
             return new ProviderSubscription(remota.getId(), remota.getCustomer(),
                     converterStatus(remota.getStatus()), fimDoPeriodo,
                     idLocal == null ? null : UUID.fromString(idLocal));
+        } catch (StripeException ex) {
+            throw new PaymentGatewayException(ex);
+        }
+    }
+
+    @Override
+    public Optional<String> buscarAssinaturaDoCheckout(String sessionId) {
+        try {
+            return Optional.ofNullable(
+                    stripeClient.v1().checkout().sessions().retrieve(sessionId).getSubscription());
         } catch (StripeException ex) {
             throw new PaymentGatewayException(ex);
         }

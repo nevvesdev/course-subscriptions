@@ -45,3 +45,5 @@ app:
     success-url: ${APP_SUCCESS_URL:http://localhost:8080/api/v1/checkout/success}
     cancel-url: ${APP_CANCEL_URL:http://localhost:8080/api/v1/checkout/cancel}
     webhook-secret: ${STRIPE_WEBHOOK_SECRET}
+  reconciliation:
+    interval: ${APP_RECONCILIATION_INTERVAL:PT15M}

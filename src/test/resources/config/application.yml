@@ -7,3 +7,5 @@ app:
       MONTHLY: price_test_monthly
       ANNUAL: price_test_annual
     webhook-secret: whsec_segredo_falso_dos_testes
+  reconciliation:
+    enabled: false

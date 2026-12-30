@@ -124,4 +124,8 @@ public class Subscription {
     public String getCheckoutSessionId() {
         return checkoutSessionId;
     }
+
+    public String getProviderSubscriptionId() {
+        return providerSubscriptionId;
+    }
 }
